@@ -37,7 +37,22 @@
 const $=id=>document.getElementById(id), names={CLEO:'Sariguna Primatirta Tbk.',BBCA:'Bank Central Asia Tbk.',BBRI:'Bank Rakyat Indonesia Tbk.',TLKM:'Telkom Indonesia Tbk.',ADRO:'Alamtri Resources Indonesia Tbk.',ANTM:'Aneka Tambang Tbk.',BMRI:'Bank Mandiri Tbk.',ASII:'Astra International Tbk.'};
 let symbol='BBCA',tf='1D',data=[],issuers=[],feedUrl=localStorage.getItem('analisaFeed')||'',maPeriod=20,rsiPeriod=14,enabled={ma20:true,ma50:false,ema20:false,bb:false,vwap:false},panels={rsi:true,macd:true,stoch:false},charts={},series={};
 const fmt=n=>Number(n).toLocaleString('id-ID',{maximumFractionDigits:2}), round=n=>Math.round(n*100)/100;
-function normalize(raw){return raw.map(c=>({time:typeof c.time==='string'?Math.floor(new Date(c.time).getTime()/1000):Number(c.time),open:+c.open,high:+c.high,low:+c.low,close:+c.close,volume:+(c.volume||0)})).filter(c=>c.time&&[c.open,c.high,c.low,c.close].every(Number.isFinite)).sort((a,b)=>a.time-b.time)}
+function normalize(raw){
+if(!Array.isArray(raw))return [];
+const pick=(o,keys)=>{for(const k of keys)if(o&&o[k]!==undefined&&o[k]!==null&&o[k]!=='')return o[k];return null};
+const num=v=>{if(typeof v==='string')v=v.trim().replace(/\\s/g,'').replace(/,/g,'');const n=Number(v);return Number.isFinite(n)?n:null};
+const map=new Map();
+for(const c of raw){if(!c||typeof c!=='object')continue;
+let t=pick(c,['time','timestamp','waktu','date','datetime']);
+let time=typeof t==='string'&&!/^\\d+(\\.\\d+)?$/.test(t)?Math.floor(Date.parse(t)/1000):num(t);
+if(time!==null&&time>1e12)time=Math.floor(time/1000);
+const open=num(pick(c,['open','buka','o'])),high=num(pick(c,['high','tinggi','h'])),low=num(pick(c,['low','rendah','l'])),close=num(pick(c,['close','tutup','c'])),volume=num(pick(c,['volume','vol','jumlah_volume']))??0;
+if(!Number.isFinite(time)||time<=0||![open,high,low,close,volume].every(Number.isFinite)||open<=0||high<=0||low<=0||close<=0||volume<0)continue;
+if(high<Math.max(open,close,low)||low>Math.min(open,close,high))continue;
+map.set(time,{time:Math.floor(time),open,high,low,close,volume});
+}
+return [...map.values()].sort((a,b)=>a.time-b.time);
+}
 async function load(){ $('feedStatus').textContent='● MENGAMBIL DATA…';try{if(!feedUrl)throw Error('Hubungkan endpoint data OHLCV yang sah melalui Data Feed. Harga simulasi tidak digunakan.');let url=new URL(feedUrl);url.searchParams.set('symbol',symbol);url.searchParams.set('interval',tf);let r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status);let j=await r.json();data=normalize(j.candles||j.data||[]);if(data.length<50)throw Error('Minimal 50 candle valid diperlukan untuk analisis pro.');$('feedStatus').textContent='● '+(j.source||'DATA API TERHUBUNG')+(j.delayed?' • TERTUNDA':'');$('feedStatus').style.color='var(--green)';render()}catch(e){data=[];$('feedStatus').textContent='● DATA BELUM TERSEDIA';$('feedStatus').style.color='var(--gold)';clearCharts();let el=$('priceChart');el.innerHTML='<div style="padding:42px 20px;text-align:center;color:#e8b85b">DATA HARGA BELUM TERHUBUNG<br><small style="color:#93a5b9">Pasang endpoint OHLCV atau impor CSV historis. Tidak ada harga simulasi yang ditampilkan.</small></div>';$('lastUpdate').textContent='MENUNGGU DATA VALID';$('signalText').textContent='NO DATA';$('signalDesc').textContent=e.message;$('aiNarrative').textContent=e.message;$('aiScore').textContent='—';$('aiGrade').textContent='—';$('aiBreakout').textContent='—';$('aiFlow').textContent='—'}}
 function sma(arr,n){return arr.map((v,i)=>i<n-1?null:arr.slice(i-n+1,i+1).reduce((a,b)=>a+b,0)/n)}
 function ema(arr,n){let k=2/(n+1),out=[],prev=null;arr.forEach(v=>{prev=prev===null?v:v*k+prev*(1-k);out.push(prev)});return out}
