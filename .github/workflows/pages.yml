@@ -1,4 +1,4 @@
-name: Deploy ALISIA Technical Pro to GitHub Pages
+name: Deploy ANALISA Technical Pro to GitHub Pages
 
 on:
   push:
