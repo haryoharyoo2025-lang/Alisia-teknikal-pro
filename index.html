@@ -40,11 +40,11 @@ const fmt=n=>Number(n).toLocaleString('id-ID',{maximumFractionDigits:2}), round=
 function normalize(raw){
 if(!Array.isArray(raw))return [];
 const pick=(o,keys)=>{for(const k of keys)if(o&&o[k]!==undefined&&o[k]!==null&&o[k]!=='')return o[k];return null};
-const num=v=>{if(typeof v==='string')v=v.trim().replace(/\\s/g,'').replace(/,/g,'');const n=Number(v);return Number.isFinite(n)?n:null};
+const num=v=>{if(typeof v==='string')v=v.trim().replace(/\s/g,'').replace(/,/g,'');const n=Number(v);return Number.isFinite(n)?n:null};
 const map=new Map();
 for(const c of raw){if(!c||typeof c!=='object')continue;
 let t=pick(c,['time','timestamp','waktu','date','datetime']);
-let time=typeof t==='string'&&!/^\\d+(\\.\\d+)?$/.test(t)?Math.floor(Date.parse(t)/1000):num(t);
+let time=typeof t==='string'&&!/^\d+(\.\d+)?$/.test(t)?Math.floor(Date.parse(t)/1000):num(t);
 if(time!==null&&time>1e12)time=Math.floor(time/1000);
 const open=num(pick(c,['open','buka','o'])),high=num(pick(c,['high','tinggi','h'])),low=num(pick(c,['low','rendah','l'])),close=num(pick(c,['close','tutup','c'])),volume=num(pick(c,['volume','vol','jumlah_volume']))??0;
 if(!Number.isFinite(time)||time<=0||![open,high,low,close,volume].every(Number.isFinite)||open<=0||high<=0||low<=0||close<=0||volume<0)continue;
