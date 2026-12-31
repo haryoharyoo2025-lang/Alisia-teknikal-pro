@@ -1,4 +1,4 @@
-# ALISIA TECHNICAL PRO
+# ANALISA TECHNICAL PRO
 
 Professional-style technical charting workspace for Indonesian equities (BEI).
 
