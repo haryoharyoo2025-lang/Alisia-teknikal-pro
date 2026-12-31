@@ -77,6 +77,47 @@ priceLine(resistance,'RESISTANCE', '#ea5967');
 priceLine(stopLoss,'STOP LOSS', '#ff5263');
 priceLine(tp1,'TP1', '#4d8dff');
 priceLine(tp2,'TP2', '#b88cff');
+ // MARKET STRUCTURE: swing points, BOS, CHOCH, equal highs/lows (EQH/EQL)
+ const structure=data.slice(-120), pivots=[];
+ const pivotSpan=3, tolerance=.0018;
+ for(let i=pivotSpan;i<structure.length-pivotSpan;i++){
+   const p=structure[i];
+   const isHigh=structure.slice(i-pivotSpan,i+pivotSpan+1).every((x,k)=>k===pivotSpan||p.high>=x.high);
+   const isLow=structure.slice(i-pivotSpan,i+pivotSpan+1).every((x,k)=>k===pivotSpan||p.low<=x.low);
+   if(isHigh)pivots.push({i:i+data.length-structure.length,time:p.time,price:p.high,type:'high'});
+   if(isLow)pivots.push({i:i+data.length-structure.length,time:p.time,price:p.low,type:'low'});
+ }
+ const highs=pivots.filter(p=>p.type==='high'), lows=pivots.filter(p=>p.type==='low');
+ const lastHigh=highs.at(-1), lastLow=lows.at(-1);
+ if(lastHigh)priceLine(lastHigh.price,'SWING HIGH','#d78cff');
+ if(lastLow)priceLine(lastLow.price,'SWING LOW','#55b7ff');
+ const equalLevel=(arr,type)=>{
+   if(arr.length<2)return;
+   const latest=arr.at(-1);
+   const match=arr.slice(0,-1).reverse().find(p=>Math.abs(p.price-latest.price)/latest.price<=tolerance);
+   if(match){
+     const level=(match.price+latest.price)/2;
+     priceLine(level,type==='high'?'EQH • EQUAL HIGHS':'EQL • EQUAL LOWS',type==='high'?'#e8b85b':'#42d6bd');
+   }
+ };
+ equalLevel(highs,'high'); equalLevel(lows,'low');
+ let structureTrend=0, markers=[];
+ for(let i=0;i<data.length;i++){
+   const priorHigh=highs.filter(p=>p.i<i).at(-1), priorLow=lows.filter(p=>p.i<i).at(-1);
+   if(!priorHigh||!priorLow)continue;
+   const bar=data[i];
+   if(bar.close>priorHigh.price && (i===0||data[i-1].close<=priorHigh.price)){
+     const kind=structureTrend<0?'CHOCH':'BOS';
+     markers.push({time:bar.time,position:'belowBar',color:kind==='CHOCH'?'#e8b85b':'#16c784',shape:'arrowUp',text:kind});
+     structureTrend=1;
+   } else if(bar.close<priorLow.price && (i===0||data[i-1].close>=priorLow.price)){
+     const kind=structureTrend>0?'CHOCH':'BOS';
+     markers.push({time:bar.time,position:'aboveBar',color:kind==='CHOCH'?'#e8b85b':'#ea5967',shape:'arrowDown',text:kind});
+     structureTrend=-1;
+   }
+ }
+ series.candle.setMarkers(markers.slice(-12));
+
 let closes=data.map(x=>x.close),ma=sma(closes,maPeriod),m50=sma(closes,50),e20=ema(closes,20),avg=ma.map((v,i)=>v==null?null:v),sd=closes.map((v,i)=>i<19?null:Math.sqrt(closes.slice(i-19,i+1).reduce((a,x)=>a+Math.pow(x-avg[i],2),0)/20));
 if(enabled.ma20)addLine(c,ma,'#e8b85b',2);if(enabled.ma50)addLine(c,m50,'#4d8dff',2);if(enabled.ema20)addLine(c,e20,'#b88cff',2);if(enabled.bb){addLine(c,ma.map((v,i)=>v==null?null:v+2*sd[i]),'#7d9ebd',1);addLine(c,ma.map((v,i)=>v==null?null:v-2*sd[i]),'#7d9ebd',1)}
 if(enabled.vwap){let cumPV=0,cumV=0,v=[];data.forEach((d,i)=>{cumPV+=((d.high+d.low+d.close)/3)*d.volume;cumV+=d.volume;v.push(cumV?cumPV/cumV:null)});addLine(c,v,'#ff8f70',2)}
