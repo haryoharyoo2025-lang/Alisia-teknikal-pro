@@ -15,6 +15,7 @@
 <div class="toolbar"><span class="label">TIMEFRAME</span><div id="timeframes" class="chips"><button data-tf="1D" class="active">1D</button><button data-tf="1W">1W</button><button data-tf="1M">1M</button><button data-tf="1H">1H</button><button data-tf="15m">15m</button><button data-tf="5m">5m</button></div><span class="grow"></span><button id="resetZoom" class="mini">Reset zoom</button><button id="csvBtn" class="mini">Import CSV</button><input id="csvFile" type="file" accept=".csv" class="hide"></div>
 <div id="priceChart" class="chartbox"></div>
 <div class="legend" id="legend"><span><i class="dot" style="background:#16c784"></i>Up</span><span><i class="dot" style="background:#ea5967"></i>Down</span><span id="maLegend">MA20 —</span><span>┄ Harga sekarang</span><span>┄ Support / Resistance</span><span>┄ Stop Loss / TP1 / TP2</span></div>
+<div id="patternStatus" class="charttitle" style="border-top:1px solid #1b2938;color:#a8b8ca">AUTO CHART PATTERN <span>Memindai pola…</span></div>
 <div class="toolbar"><span class="label">OVERLAY</span><div id="overlays" class="chips"><button data-ind="ma20" class="active">MA20</button><button data-ind="ma50">MA50</button><button data-ind="ema20">EMA20</button><button data-ind="bb">Bollinger</button><button data-ind="vwap">VWAP</button></div><span class="grow"></span><span class="label">OSCILLATOR</span><div class="chips"><button id="rsiToggle" class="active">RSI</button><button id="macdToggle" class="active">MACD</button><button id="stochToggle">Stochastic</button></div></div>
 <div id="volumeTitle" class="charttitle">VOLUME <span id="volumeValue">—</span></div><div id="volumeChart" class="indicatorbox" style="height:115px"></div>
 <div id="rsiPanel"><div class="charttitle">RELATIVE STRENGTH INDEX (14) <span id="rsiValue">—</span></div><div id="rsiChart" class="indicatorbox"></div></div>
@@ -115,6 +116,83 @@ priceLine(tp2,'TP2', '#b88cff');
      markers.push({time:bar.time,position:'aboveBar',color:kind==='CHOCH'?'#e8b85b':'#ea5967',shape:'arrowDown',text:kind});
      structureTrend=-1;
    }
+ }
+
+ // AUTO PATTERN RECOGNITION: triangles, double tops/bottoms, head & shoulders.
+ const patternHits=[];
+ const lineOnChart=(points,color,width=2,style=LightweightCharts.LineStyle.Dashed)=>{
+   if(points.length<2)return;
+   const s=c.addLineSeries({color,lineWidth:width,lineStyle:style,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+   s.setData(points.filter(p=>p&&Number.isFinite(p.value)).sort((a,b)=>a.time-b.time));
+ };
+ const fitSlope=arr=>{
+   const n=arr.length, mx=arr.reduce((s,p)=>s+p.i,0)/n, my=arr.reduce((s,p)=>s+p.price,0)/n;
+   const den=arr.reduce((s,p)=>s+(p.i-mx)**2,0)||1;
+   const slope=arr.reduce((s,p)=>s+(p.i-mx)*(p.price-my),0)/den;
+   return {slope,at:i=>my+slope*(i-mx)};
+ };
+ const recentHighs=highs.filter(p=>p.i>=Math.max(0,data.length-75)).slice(-3);
+ const recentLows=lows.filter(p=>p.i>=Math.max(0,data.length-75)).slice(-3);
+ if(recentHighs.length===3&&recentLows.length===3){
+   const uh=fitSlope(recentHighs), dl=fitSlope(recentLows), base=data.at(-1).close;
+   const hMove=(uh.at(data.length-1)-uh.at(recentHighs[0].i))/base;
+   const lMove=(dl.at(data.length-1)-dl.at(recentLows[0].i))/base;
+   const flat=.006;
+   let triangle='';
+   if(Math.abs(hMove)<=flat&&lMove>.008)triangle='ASCENDING TRIANGLE';
+   else if(Math.abs(lMove)<=flat&&hMove<-.008)triangle='DESCENDING TRIANGLE';
+   else if(hMove<-.008&&lMove>.008)triangle='SYMMETRICAL TRIANGLE';
+   if(triangle){
+     const x0=Math.min(recentHighs[0].i,recentLows[0].i), x1=data.length-1;
+     lineOnChart([{time:data[x0].time,value:uh.at(x0)},{time:data[x1].time,value:uh.at(x1)}],'#e8b85b',2);
+     lineOnChart([{time:data[x0].time,value:dl.at(x0)},{time:data[x1].time,value:dl.at(x1)}],'#4d8dff',2);
+     patternHits.push(triangle);
+   }
+ }
+ const near=(a,b,pct=.012)=>Math.abs(a.price-b.price)/((a.price+b.price)/2)<=pct;
+ if(highs.length>=2){
+   const a=highs.at(-2),b=highs.at(-1);
+   if(b.i-a.i>=5&&near(a,b)){
+     const neckline=Math.min(...data.slice(a.i,b.i+1).map(x=>x.low));
+     priceLine((a.price+b.price)/2,'DOUBLE TOP / EQH','#e8b85b');
+     priceLine(neckline,'NECKLINE DT','#d78cff');
+     patternHits.push(data.at(-1).close<neckline?'DOUBLE TOP • NECKLINE BREAK':'DOUBLE TOP • POTENTIAL');
+   }
+ }
+ if(lows.length>=2){
+   const a=lows.at(-2),b=lows.at(-1);
+   if(b.i-a.i>=5&&near(a,b)){
+     const neckline=Math.max(...data.slice(a.i,b.i+1).map(x=>x.high));
+     priceLine((a.price+b.price)/2,'DOUBLE BOTTOM / EQL','#42d6bd');
+     priceLine(neckline,'NECKLINE DB','#4d8dff');
+     patternHits.push(data.at(-1).close>neckline?'DOUBLE BOTTOM • NECKLINE BREAK':'DOUBLE BOTTOM • POTENTIAL');
+   }
+ }
+ if(highs.length>=3){
+   const a=highs.at(-3),b=highs.at(-2),d=highs.at(-1);
+   if(b.price>a.price*1.012&&b.price>d.price*1.012&&near(a,d,.025)&&d.i-b.i>=2){
+     const n1=data.slice(a.i,b.i+1).reduce((v,x)=>Math.min(v,x.low),Infinity);
+     const n2=data.slice(b.i,d.i+1).reduce((v,x)=>Math.min(v,x.low),Infinity);
+     const neckline=(n1+n2)/2;
+     priceLine(neckline,'H&S NECKLINE','#d78cff');
+     patternHits.push(data.at(-1).close<neckline?'HEAD & SHOULDERS • BREAKDOWN':'HEAD & SHOULDERS • POTENTIAL');
+   }
+ }
+ if(lows.length>=3){
+   const a=lows.at(-3),b=lows.at(-2),d=lows.at(-1);
+   if(b.price<a.price*.988&&b.price<d.price*.988&&near(a,d,.025)&&d.i-b.i>=2){
+     const n1=data.slice(a.i,b.i+1).reduce((v,x)=>Math.max(v,x.high),-Infinity);
+     const n2=data.slice(b.i,d.i+1).reduce((v,x)=>Math.max(v,x.high),-Infinity);
+     const neckline=(n1+n2)/2;
+     priceLine(neckline,'INVERSE H&S NECKLINE','#42d6bd');
+     patternHits.push(data.at(-1).close>neckline?'INVERSE H&S • BREAKOUT':'INVERSE HEAD & SHOULDERS • POTENTIAL');
+   }
+ }
+ if(patternHits.length){
+   markers.push({time:data.at(-1).time,position:'aboveBar',color:'#e8b85b',shape:'circle',text:'PATTERN'});
+   $('patternStatus').innerHTML='AUTO CHART PATTERN <span style="color:#e8b85b">'+patternHits.join(' • ')+'</span>';
+ }else{
+   $('patternStatus').innerHTML='AUTO CHART PATTERN <span style="color:#8293a8">Belum ditemukan pola yang memenuhi kriteria</span>';
  }
  series.candle.setMarkers(markers.slice(-12));
 
