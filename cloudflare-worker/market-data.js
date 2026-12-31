@@ -48,15 +48,28 @@ export default {
       const result = payload?.chart?.result?.[0];
       if (!result) return reply({ error: payload?.chart?.error?.description || "Data emiten tidak tersedia dari Yahoo Finance" }, 404);
       const q = result.indicators?.quote?.[0] || {};
-      const candles = (result.timestamp || []).map((time, i) => ({
-        time,
-        open: q.open?.[i],
-        high: q.high?.[i],
-        low: q.low?.[i],
-        close: q.close?.[i],
-        volume: q.volume?.[i] || 0
-      })).filter(c => [c.open, c.high, c.low, c.close].every(v => Number.isFinite(v)));
-      if (!candles.length) return reply({ error: "Penyedia tidak mengembalikan candle valid" }, 404);
+      // Normalize, validate, sort and deduplicate timestamps before sending OHLCV.
+      const byTime = new Map();
+      (result.timestamp || []).forEach((rawTime, i) => {
+        const candle = {
+          time: Number(rawTime),
+          open: Number(q.open?.[i]),
+          high: Number(q.high?.[i]),
+          low: Number(q.low?.[i]),
+          close: Number(q.close?.[i]),
+          volume: Number(q.volume?.[i] ?? 0)
+        };
+        const values = [candle.open, candle.high, candle.low, candle.close, candle.volume];
+        if (!Number.isFinite(candle.time) || candle.time <= 0 ||
+            !values.every(Number.isFinite) ||
+            candle.open <= 0 || candle.high <= 0 || candle.low <= 0 ||
+            candle.close <= 0 || candle.volume < 0 ||
+            candle.high < Math.max(candle.open, candle.close, candle.low) ||
+            candle.low > Math.min(candle.open, candle.close, candle.high)) return;
+        byTime.set(candle.time, candle);
+      });
+      const candles = [...byTime.values()].sort((a, b) => a.time - b.time);
+      if (candles.length < 2) return reply({ error: "Penyedia tidak mengembalikan cukup candle OHLCV valid" }, 404);
       return reply({
         symbol,
         interval: tf,
