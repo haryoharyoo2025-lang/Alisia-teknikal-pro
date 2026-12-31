@@ -32,7 +32,7 @@ export default {
     const symbol = (url.searchParams.get("symbol") || "").toUpperCase();
     const tf = url.searchParams.get("interval") || "1D";
     const cfg = INTERVALS[tf];
-    if (!/^[A-Z0-9]{4}$/.test(symbol)) return reply({ error: "Kode emiten harus 4 karakter, contoh BBCA" }, 400);
+    if (!/^[A-Z0-9]{1,6}$/.test(symbol)) return reply({ error: "Kode emiten tidak valid; gunakan 1–6 huruf/angka, contoh BBCA" }, 400);
     if (!cfg) return reply({ error: "Timeframe tidak didukung" }, 400);
     const target = new URL("https://query1.finance.yahoo.com/v8/finance/chart/" + symbol + ".JK");
     target.searchParams.set("range", cfg.range);
