@@ -1,4 +1,4 @@
-name = "analisa-market-data"
+name = "alisia-teknikal-pro"
 main = "cloudflare-worker/market-data.js"
 compatibility_date = "2026-12-31"
 workers_dev = true
