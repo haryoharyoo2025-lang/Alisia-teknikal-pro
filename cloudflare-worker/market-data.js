@@ -33,6 +33,29 @@ export default {
     const tf = url.searchParams.get("interval") || "1D";
     const cfg = INTERVALS[tf];
     if (!/^[A-Z0-9]{1,6}$/.test(symbol)) return reply({ error: "Kode emiten tidak valid; gunakan 1–6 huruf/angka, contoh BBCA" }, 400);
+    if (url.searchParams.get("type") === "fundamentals") {
+      const modules = [
+        "price", "summaryDetail", "defaultKeyStatistics", "financialData",
+        "incomeStatementHistory", "balanceSheetHistory", "cashflowStatementHistory",
+        "incomeStatementHistoryQuarterly", "balanceSheetHistoryQuarterly",
+        "cashflowStatementHistoryQuarterly", "assetProfile"
+      ];
+      const target = new URL("https://query1.finance.yahoo.com/v10/finance/quoteSummary/" + symbol + ".JK");
+      target.searchParams.set("modules", modules.join(","));
+      try {
+        const upstream = await fetch(target.toString(), {
+          headers: { "User-Agent": "Mozilla/5.0", "Accept": "application/json" },
+          cf: { cacheTtl: 21600, cacheEverything: true }
+        });
+        if (!upstream.ok) return reply({ error: "Yahoo Finance quoteSummary menolak permintaan", providerStatus: upstream.status, source: "YAHOO FINANCE" }, 502);
+        const payload = await upstream.json();
+        const result = payload?.quoteSummary?.result?.[0];
+        if (!result) return reply({ error: payload?.quoteSummary?.error?.description || "Laporan fundamental emiten tidak tersedia dari Yahoo Finance", source: "YAHOO FINANCE" }, 404);
+        return reply({ symbol, source: "YAHOO FINANCE", delayed: true, retrievedAt: new Date().toISOString(), data: payload });
+      } catch (error) {
+        return reply({ error: "Gagal mengambil data fundamental dari Yahoo Finance", detail: String(error?.message || error) }, 502);
+      }
+    }
     if (!cfg) return reply({ error: "Timeframe tidak didukung" }, 400);
     const target = new URL("https://query1.finance.yahoo.com/v8/finance/chart/" + symbol + ".JK");
     target.searchParams.set("range", cfg.range);
