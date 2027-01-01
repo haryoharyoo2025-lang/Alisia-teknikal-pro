@@ -34,26 +34,61 @@ export default {
     const cfg = INTERVALS[tf];
     if (!/^[A-Z0-9]{1,6}$/.test(symbol)) return reply({ error: "Kode emiten tidak valid; gunakan 1–6 huruf/angka, contoh BBCA" }, 400);
     if (url.searchParams.get("type") === "fundamentals") {
-      const modules = [
-        "price", "summaryDetail", "defaultKeyStatistics", "financialData",
-        "incomeStatementHistory", "balanceSheetHistory", "cashflowStatementHistory",
-        "incomeStatementHistoryQuarterly", "balanceSheetHistoryQuarterly",
-        "cashflowStatementHistoryQuarterly", "assetProfile"
+      // Yahoo quoteSummary masih dipakai untuk harga, profil, dan rasio ringkas.
+      // Laporan keuangan diambil dari fundamentals-timeseries karena statement
+      // modules quoteSummary sudah sering kosong untuk emiten IDX.
+      const modules = ["price", "summaryDetail", "defaultKeyStatistics", "financialData", "assetProfile"];
+      const now = Math.floor(Date.now() / 1000);
+      const items = [
+        "TotalRevenue", "GrossProfit", "OperatingIncome", "NetIncome",
+        "NetIncomeCommonStockholders", "BasicEPS", "DilutedEPS",
+        "TotalAssets", "TotalLiabilitiesNetMinorityInterest", "StockholdersEquity",
+        "CashAndCashEquivalents", "CurrentAssets", "CurrentLiabilities",
+        "TotalDebt", "OrdinarySharesNumber", "OperatingCashFlow",
+        "CapitalExpenditure", "FreeCashFlow"
       ];
-      const target = new URL("https://query1.finance.yahoo.com/v10/finance/quoteSummary/" + symbol + ".JK");
-      target.searchParams.set("modules", modules.join(","));
+      const types = [
+        ...items.map(x => "annual" + x),
+        ...items.map(x => "quarterly" + x),
+        ...["TotalRevenue", "GrossProfit", "OperatingIncome", "NetIncome",
+          "NetIncomeCommonStockholders", "BasicEPS", "DilutedEPS",
+          "OperatingCashFlow", "CapitalExpenditure", "FreeCashFlow"].map(x => "trailing" + x)
+      ];
+      const summaryUrl = new URL("https://query1.finance.yahoo.com/v10/finance/quoteSummary/" + symbol + ".JK");
+      summaryUrl.searchParams.set("modules", modules.join(","));
+      const timeseriesUrl = new URL("https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/" + symbol + ".JK");
+      timeseriesUrl.searchParams.set("type", types.join(","));
+      timeseriesUrl.searchParams.set("period1", String(now - 6 * 365 * 86400));
+      timeseriesUrl.searchParams.set("period2", String(now + 86400));
+      timeseriesUrl.searchParams.set("merge", "false");
+      timeseriesUrl.searchParams.set("padTimeSeries", "false");
+      const headers = { "User-Agent": "Mozilla/5.0", "Accept": "application/json" };
       try {
-        const upstream = await fetch(target.toString(), {
-          headers: { "User-Agent": "Mozilla/5.0", "Accept": "application/json" },
-          cf: { cacheTtl: 21600, cacheEverything: true }
+        const [summaryResult, statementsResult] = await Promise.allSettled([
+          fetch(summaryUrl.toString(), { headers, cf: { cacheTtl: 21600, cacheEverything: true } }),
+          fetch(timeseriesUrl.toString(), { headers, cf: { cacheTtl: 21600, cacheEverything: true } })
+        ]);
+        let summary = { quoteSummary: { result: [{}] } };
+        let statements = null;
+        if (summaryResult.status === "fulfilled" && summaryResult.value.ok) {
+          const candidate = await summaryResult.value.json();
+          if (candidate?.quoteSummary?.result?.[0]) summary = candidate;
+        }
+        if (statementsResult.status === "fulfilled" && statementsResult.value.ok) {
+          const candidate = await statementsResult.value.json();
+          if (Array.isArray(candidate?.timeseries?.result) && candidate.timeseries.result.length) statements = candidate;
+        }
+        if (!statements && !summary.quoteSummary.result[0]?.price) {
+          return reply({ error: "Data fundamental gratis tidak tersedia untuk emiten ini dari Yahoo Finance", source: "YAHOO FINANCE" }, 404);
+        }
+        const data = { ...summary, timeseries: statements?.timeseries || { result: [] } };
+        return reply({
+          symbol, source: "YAHOO FINANCE FUNDAMENTALS-TIMESERIES",
+          delayed: true, retrievedAt: new Date().toISOString(),
+          data, coverage: { statements: !!statements, quoteSummary: !!summary.quoteSummary.result[0]?.price }
         });
-        if (!upstream.ok) return reply({ error: "Yahoo Finance quoteSummary menolak permintaan", providerStatus: upstream.status, source: "YAHOO FINANCE" }, 502);
-        const payload = await upstream.json();
-        const result = payload?.quoteSummary?.result?.[0];
-        if (!result) return reply({ error: payload?.quoteSummary?.error?.description || "Laporan fundamental emiten tidak tersedia dari Yahoo Finance", source: "YAHOO FINANCE" }, 404);
-        return reply({ symbol, source: "YAHOO FINANCE", delayed: true, retrievedAt: new Date().toISOString(), data: payload });
       } catch (error) {
-        return reply({ error: "Gagal mengambil data fundamental dari Yahoo Finance", detail: String(error?.message || error) }, 502);
+        return reply({ error: "Gagal mengambil data fundamental gratis dari Yahoo Finance", detail: String(error?.message || error) }, 502);
       }
     }
     if (!cfg) return reply({ error: "Timeframe tidak didukung" }, 400);
